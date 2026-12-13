@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { getTabId, getTabPanelId } from '../../utils/tabIds';
+import { Tabs } from '../Tabs';
 import { Base64Tool } from './Base64Tool';
 import { ColorTool } from './ColorTool';
 import { JsonTool } from './JsonTool';
@@ -45,25 +47,19 @@ export function DeveloperToolkitView() {
         </p>
       </header>
 
-      <div className={styles.tabBar} role="tablist" aria-label="Developer tools">
-        {TOOLKIT_TABS.map((tab) => {
-          const isActive = tab.id === activeTab;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={`${styles.tabBtn} ${isActive ? styles.tabBtnActive : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        items={TOOLKIT_TABS}
+        activeId={activeTab}
+        onChange={setActiveTab}
+        ariaLabel="Developer tools"
+        idPrefix="toolkit"
+      />
 
-      <div role="tabpanel">
+      <div
+        role="tabpanel"
+        id={getTabPanelId('toolkit', activeTab)}
+        aria-labelledby={getTabId('toolkit', activeTab)}
+      >
         {activeTab === 'json' && <JsonTool />}
         {activeTab === 'uuid' && <UuidTool />}
         {activeTab === 'base64' && <Base64Tool />}

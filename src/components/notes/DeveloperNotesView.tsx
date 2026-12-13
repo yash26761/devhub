@@ -7,6 +7,10 @@ import {
   type ChangeEvent,
 } from 'react';
 import { noteRepository } from '../../repositories/noteRepository';
+import {
+  downloadJsonFile,
+  readJsonFileWithLimit,
+} from '../../utils/fileHelpers';
 import type { DeveloperNote, NoteDraft } from '../../types/note';
 import {
   COMMON_NOTE_FOLDERS,
@@ -162,7 +166,9 @@ export function DeveloperNotesView() {
       const pending = pendingSaveRef.current;
       if (pending) {
         pendingSaveRef.current = null;
-        void noteRepository.update(pending.noteId, pending.draft);
+        void noteRepository
+          .update(pending.noteId, pending.draft)
+          .catch(() => {});
       }
     };
   }, []);
@@ -314,13 +320,10 @@ export function DeveloperNotesView() {
       return;
     }
     const json = serializeNotesBackup(notes);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `devhub-notes-${new Date().toISOString().slice(0, 10)}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadJsonFile(
+      `devhub-notes-${new Date().toISOString().slice(0, 10)}.json`,
+      json,
+    );
     setBanner({
       type: 'success',
       text: `Exported ${notes.length} note${notes.length === 1 ? '' : 's'} to JSON.`,
@@ -335,7 +338,7 @@ export function DeveloperNotesView() {
     }
 
     try {
-      const rawText = await file.text();
+      const rawText = await readJsonFileWithLimit(file);
       const parsed = parseAndValidateNoteBackup(rawText);
       if (!parsed.ok) {
         setBanner({ type: 'error', text: parsed.error });

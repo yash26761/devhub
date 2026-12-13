@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import type { ThemeMode } from '../types/navigation';
 import { MenuIcon, MoonIcon, SearchIcon, SunIcon } from './Icons';
 import styles from './TopBar.module.css';
@@ -9,6 +10,9 @@ interface TopBarProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenMenu: () => void;
+  isMenuOpen: boolean;
+  sidebarId: string;
+  menuButtonRef?: RefObject<HTMLButtonElement | null>;
 }
 
 export function TopBar({
@@ -18,6 +22,9 @@ export function TopBar({
   theme,
   onToggleTheme,
   onOpenMenu,
+  isMenuOpen,
+  sidebarId,
+  menuButtonRef,
 }: TopBarProps) {
   const isDark = theme === 'dark';
 
@@ -25,10 +32,13 @@ export function TopBar({
     <header className={styles.topbar}>
       <div className={styles.left}>
         <button
+          ref={menuButtonRef}
           type="button"
           className={styles.menuBtn}
           onClick={onOpenMenu}
           aria-label="Open navigation menu"
+          aria-expanded={isMenuOpen}
+          aria-controls={sidebarId}
         >
           <MenuIcon size={17} />
         </button>

@@ -36,12 +36,12 @@ import type {
   WorkspacePreferences,
 } from '../types/settings';
 import type { CodeSnippet } from '../types/snippet';
-import { parseAndValidateAiWorkspaceBackup } from './aiWorkspaceHelpers.ts';
-import { parseAndValidateCommandBackup } from './commandHelpers.ts';
-import { parseAndValidateLearningBackup } from './learningHelpers.ts';
-import { parseAndValidateNoteBackup } from './noteHelpers.ts';
-import { parseAndValidateProjectBackup } from './projectHelpers.ts';
-import { parseAndValidateSnippetBackup } from './snippetHelpers.ts';
+import { validateAiWorkspaceBackupObject } from './aiWorkspaceHelpers.ts';
+import { validateCommandBackupObject } from './commandHelpers.ts';
+import { validateLearningBackupObject } from './learningHelpers.ts';
+import { validateNoteBackupObject } from './noteHelpers.ts';
+import { validateProjectBackupObject } from './projectHelpers.ts';
+import { validateSnippetBackupObject } from './snippetHelpers.ts';
 
 const VALID_NAV_IDS: ReadonlySet<string> = new Set(NAV_ITEMS.map((n) => n.id));
 const PREFS_STORAGE_KEY = 'devhub-preferences';
@@ -418,6 +418,7 @@ function validateFocusBackupSection(
     };
   }
 
+  const normalizedTasks: FocusTask[] = [];
   for (let i = 0; i < obj.tasks.length; i += 1) {
     const t = obj.tasks[i] as Record<string, unknown>;
     if (
@@ -431,8 +432,16 @@ function validateFocusBackupSection(
     ) {
       return { ok: false, error: `Invalid focus task at index ${i}.` };
     }
+    normalizedTasks.push({
+      id: t.id,
+      title: t.title,
+      completed: t.completed,
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
+    });
   }
 
+  const normalizedSessions: FocusSession[] = [];
   for (let i = 0; i < obj.sessions.length; i += 1) {
     const s = obj.sessions[i] as Record<string, unknown>;
     if (
@@ -449,8 +458,19 @@ function validateFocusBackupSection(
     ) {
       return { ok: false, error: `Invalid focus session at index ${i}.` };
     }
+    normalizedSessions.push({
+      id: s.id,
+      timerRunId: s.timerRunId,
+      mode: s.mode,
+      durationMinutes: s.durationMinutes,
+      taskId: typeof s.taskId === 'string' ? s.taskId : undefined,
+      taskTitle: typeof s.taskTitle === 'string' ? s.taskTitle : undefined,
+      completedAt: s.completedAt,
+      dateKey: s.dateKey,
+    });
   }
 
+  const normalizedGoals: FocusDailyGoal[] = [];
   for (let i = 0; i < obj.goals.length; i += 1) {
     const g = obj.goals[i] as Record<string, unknown>;
     if (
@@ -458,18 +478,30 @@ function validateFocusBackupSection(
       g === null ||
       !isNonEmptyString(g.id) ||
       typeof g.targetSessions !== 'number' ||
+      !Number.isFinite(g.targetSessions) ||
+      g.targetSessions < 1 ||
+      g.targetSessions > 50 ||
       typeof g.targetMinutes !== 'number' ||
+      !Number.isFinite(g.targetMinutes) ||
+      g.targetMinutes < 5 ||
+      g.targetMinutes > 1440 ||
       !isNonEmptyString(g.updatedAt)
     ) {
       return { ok: false, error: `Invalid focus goal at index ${i}.` };
     }
+    normalizedGoals.push({
+      id: g.id,
+      targetSessions: Math.round(g.targetSessions),
+      targetMinutes: Math.round(g.targetMinutes),
+      updatedAt: g.updatedAt,
+    });
   }
 
   return {
     ok: true,
-    tasks: obj.tasks as FocusTask[],
-    sessions: obj.sessions as FocusSession[],
-    goals: obj.goals as FocusDailyGoal[],
+    tasks: normalizedTasks,
+    sessions: normalizedSessions,
+    goals: normalizedGoals,
   };
 }
 
@@ -503,45 +535,49 @@ export function parseAndValidateUnifiedBackup(
     };
   }
 
+  if (obj.exportedAt !== undefined) {
+    if (
+      typeof obj.exportedAt !== 'string' ||
+      Number.isNaN(Date.parse(obj.exportedAt))
+    ) {
+      return { ok: false, error: 'Invalid exportedAt timestamp.' };
+    }
+  }
   const exportedAt =
-    typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString();
+    typeof obj.exportedAt === 'string'
+      ? obj.exportedAt
+      : new Date().toISOString();
 
   // Validate Code Vault
   const cvObj = obj.codeVault as Record<string, unknown> | undefined;
-  const cvRes = parseAndValidateSnippetBackup(
-    JSON.stringify({
-      version: 1,
-      exportedAt,
-      snippets: cvObj?.snippets,
-    }),
-  );
+  const cvRes = validateSnippetBackupObject({
+    version: 1,
+    exportedAt,
+    snippets: cvObj?.snippets,
+  });
   if (!cvRes.ok) {
     return { ok: false, error: `Code Vault: ${cvRes.error}` };
   }
 
   // Validate Command Center
   const ccObj = obj.commandCenter as Record<string, unknown> | undefined;
-  const ccRes = parseAndValidateCommandBackup(
-    JSON.stringify({
-      version: 1,
-      exportedAt,
-      commands: ccObj?.commands,
-    }),
-  );
+  const ccRes = validateCommandBackupObject({
+    version: 1,
+    exportedAt,
+    commands: ccObj?.commands,
+  });
   if (!ccRes.ok) {
     return { ok: false, error: `Command Center: ${ccRes.error}` };
   }
 
   // Validate Project Manager
   const pmObj = obj.projectManager as Record<string, unknown> | undefined;
-  const pmRes = parseAndValidateProjectBackup(
-    JSON.stringify({
-      version: 1,
-      exportedAt,
-      projects: pmObj?.projects,
-      tasks: pmObj?.tasks,
-    }),
-  );
+  const pmRes = validateProjectBackupObject({
+    version: 1,
+    exportedAt,
+    projects: pmObj?.projects,
+    tasks: pmObj?.tasks,
+  });
   if (!pmRes.ok) {
     return { ok: false, error: `Project Manager: ${pmRes.error}` };
   }
@@ -554,45 +590,39 @@ export function parseAndValidateUnifiedBackup(
 
   // Validate Developer Notes
   const dnObj = obj.developerNotes as Record<string, unknown> | undefined;
-  const dnRes = parseAndValidateNoteBackup(
-    JSON.stringify({
-      version: 1,
-      exportedAt,
-      notes: dnObj?.notes,
-    }),
-  );
+  const dnRes = validateNoteBackupObject({
+    version: 1,
+    exportedAt,
+    notes: dnObj?.notes,
+  });
   if (!dnRes.ok) {
     return { ok: false, error: `Developer Notes: ${dnRes.error}` };
   }
 
   // Validate Learning Hub
   const lhObj = obj.learningHub as Record<string, unknown> | undefined;
-  const lhRes = parseAndValidateLearningBackup(
-    JSON.stringify({
-      version: 1,
-      exportedAt,
-      paths: lhObj?.paths,
-      courses: lhObj?.courses,
-      lessons: lhObj?.lessons,
-      studyLogs: lhObj?.studyLogs,
-      goals: lhObj?.goals,
-      bookmarks: lhObj?.bookmarks,
-    }),
-  );
+  const lhRes = validateLearningBackupObject({
+    version: 1,
+    exportedAt,
+    paths: lhObj?.paths,
+    courses: lhObj?.courses,
+    lessons: lhObj?.lessons,
+    studyLogs: lhObj?.studyLogs,
+    goals: lhObj?.goals,
+    bookmarks: lhObj?.bookmarks,
+  });
   if (!lhRes.ok) {
     return { ok: false, error: `Learning Hub: ${lhRes.error}` };
   }
 
   // Validate AI Workspace
   const aiObj = obj.aiWorkspace as Record<string, unknown> | undefined;
-  const aiRes = parseAndValidateAiWorkspaceBackup(
-    JSON.stringify({
-      version: 1,
-      exportedAt,
-      prompts: aiObj?.prompts,
-      notes: aiObj?.notes,
-    }),
-  );
+  const aiRes = validateAiWorkspaceBackupObject({
+    version: 1,
+    exportedAt,
+    prompts: aiObj?.prompts,
+    notes: aiObj?.notes,
+  });
   if (!aiRes.ok) {
     return { ok: false, error: `AI Workspace: ${aiRes.error}` };
   }
@@ -798,42 +828,6 @@ export async function executeUnifiedRestore(
   useAtomicUnifiedDb = typeof indexedDB !== 'undefined',
 ): Promise<UnifiedRestoreResult> {
   if (useAtomicUnifiedDb) {
-    const existingProjects = await repos.projects.getAllProjects();
-    const existingCourses = await repos.learning.getCourses();
-    const existingLessons = await repos.learning.getLessons();
-    const existingPaths = await repos.learning.getPaths();
-
-    const validProjectIds = new Set([
-      ...existingProjects.map((p) => p.id),
-      ...backup.projects.map((p) => p.id),
-    ]);
-    const validPathIds = new Set([
-      ...existingPaths.map((p) => p.id),
-      ...backup.learning.paths.map((p) => p.id),
-    ]);
-    const validCourses = backup.learning.courses.filter(
-      (c) => !c.pathId || validPathIds.has(c.pathId),
-    );
-    const validCourseIds = new Set([
-      ...existingCourses.map((c) => c.id),
-      ...validCourses.map((c) => c.id),
-    ]);
-    const validLessons = backup.learning.lessons.filter((l) =>
-      validCourseIds.has(l.courseId),
-    );
-    const validLessonIds = new Set([
-      ...existingLessons.map((l) => l.id),
-      ...validLessons.map((l) => l.id),
-    ]);
-    const validTasks = backup.tasks.filter((t) =>
-      validProjectIds.has(t.projectId),
-    );
-    const validLogs = backup.learning.studyLogs.filter(
-      (s) =>
-        (!s.courseId || validCourseIds.has(s.courseId)) &&
-        (!s.lessonId || validLessonIds.has(s.lessonId)),
-    );
-
     const summary = await runAtomicUnifiedRestore([
       { storeName: UNIFIED_STORES.snippets, records: backup.snippets },
       {
@@ -842,7 +836,13 @@ export async function executeUnifiedRestore(
         reservedIds: BUILTIN_COMMAND_IDS,
       },
       { storeName: UNIFIED_STORES.projects, records: backup.projects },
-      { storeName: UNIFIED_STORES.tasks, records: validTasks },
+      {
+        storeName: UNIFIED_STORES.tasks,
+        records: backup.tasks,
+        parentRefs: [
+          { field: 'projectId', parentStore: UNIFIED_STORES.projects },
+        ],
+      },
       { storeName: UNIFIED_STORES.focusTasks, records: backup.focus.tasks },
       {
         storeName: UNIFIED_STORES.focusSessions,
@@ -854,9 +854,40 @@ export async function executeUnifiedRestore(
         storeName: UNIFIED_STORES.learningPaths,
         records: backup.learning.paths,
       },
-      { storeName: UNIFIED_STORES.learningCourses, records: validCourses },
-      { storeName: UNIFIED_STORES.learningLessons, records: validLessons },
-      { storeName: UNIFIED_STORES.learningStudyLogs, records: validLogs },
+      {
+        storeName: UNIFIED_STORES.learningCourses,
+        records: backup.learning.courses,
+        parentRefs: [
+          {
+            field: 'pathId',
+            parentStore: UNIFIED_STORES.learningPaths,
+            optional: true,
+          },
+        ],
+      },
+      {
+        storeName: UNIFIED_STORES.learningLessons,
+        records: backup.learning.lessons,
+        parentRefs: [
+          { field: 'courseId', parentStore: UNIFIED_STORES.learningCourses },
+        ],
+      },
+      {
+        storeName: UNIFIED_STORES.learningStudyLogs,
+        records: backup.learning.studyLogs,
+        parentRefs: [
+          {
+            field: 'courseId',
+            parentStore: UNIFIED_STORES.learningCourses,
+            optional: true,
+          },
+          {
+            field: 'lessonId',
+            parentStore: UNIFIED_STORES.learningLessons,
+            optional: true,
+          },
+        ],
+      },
       {
         storeName: UNIFIED_STORES.learningGoals,
         records: backup.learning.goals,
@@ -984,6 +1015,16 @@ export async function executeUnifiedRestore(
     });
 
     const fc = await repos.focus.importBackup(backup.focus);
+    if (repos.focus.rollbackImport) {
+      const rollbackFocus = repos.focus.rollbackImport.bind(repos.focus);
+      rollbackActions.push(() =>
+        rollbackFocus({
+          taskIds: fc.addedTaskIds,
+          sessionIds: fc.addedSessionIds,
+          goalIds: fc.addedGoalIds,
+        }),
+      );
+    }
     outcomes.push({
       module: 'Focus Workspace',
       added: fc.addedCount,
@@ -1001,6 +1042,12 @@ export async function executeUnifiedRestore(
     });
 
     const lh = await repos.learning.importBackup(backup.learning);
+    if (lh.addedIds && repos.learning.rollbackImport) {
+      const addedLearningIds = lh.addedIds;
+      const rollbackLearning =
+        repos.learning.rollbackImport.bind(repos.learning);
+      rollbackActions.push(() => rollbackLearning(addedLearningIds));
+    }
     outcomes.push({
       module: 'Learning Hub',
       added: lh.addedCount,

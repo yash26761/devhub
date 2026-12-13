@@ -193,8 +193,19 @@ async function readLegacyRecordsIfPresent(
 
   const db = await new Promise<IDBDatabase | null>((resolve, reject) => {
     const req = indexedDB.open(legacyDbName);
+    req.onupgradeneeded = (event) => {
+      if (event.oldVersion === 0) {
+        req.transaction?.abort();
+      }
+    };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error(`Failed to open ${legacyDbName}`));
+    req.onerror = () => {
+      if (req.error?.name === 'AbortError') {
+        resolve(null);
+      } else {
+        reject(req.error ?? new Error(`Failed to open ${legacyDbName}`));
+      }
+    };
   });
 
   if (!db) {
@@ -283,30 +294,54 @@ export async function openUnifiedDatabase(): Promise<IDBDatabase> {
   return db;
 }
 
+export interface AtomicRestoreBatch {
+  storeName: UnifiedStoreName;
+  records: ReadonlyArray<{ id: string }>;
+  reservedIds?: ReadonlySet<string>;
+  parentRefs?: ReadonlyArray<{
+    field: string;
+    parentStore: UnifiedStoreName;
+    optional?: boolean;
+  }>;
+}
+
 export async function runAtomicUnifiedRestore(
-  batches: ReadonlyArray<{
-    storeName: UnifiedStoreName;
-    records: ReadonlyArray<{ id: string }>;
-    reservedIds?: ReadonlySet<string>;
-  }>,
+  batches: ReadonlyArray<AtomicRestoreBatch>,
 ): Promise<Map<UnifiedStoreName, { added: number; skipped: number }>> {
   const db = await openUnifiedDatabase();
   try {
-    const storeNames = Array.from(new Set(batches.map((b) => b.storeName)));
+    const storeSet = new Set<UnifiedStoreName>();
+    for (const b of batches) {
+      storeSet.add(b.storeName);
+      for (const ref of b.parentRefs ?? []) {
+        storeSet.add(ref.parentStore);
+      }
+    }
+    const storeNames = Array.from(storeSet);
     const tx = db.transaction(storeNames, 'readwrite');
     const summary = new Map<
       UnifiedStoreName,
       { added: number; skipped: number }
     >();
+    const knownIdsByStore = new Map<UnifiedStoreName, Set<string>>();
 
-    for (const batch of batches) {
-      const store = tx.objectStore(batch.storeName);
+    for (const storeName of storeNames) {
+      const store = tx.objectStore(storeName);
       const existing = await requestToPromise<Array<{ id: string }>>(
         store.getAll(),
       );
+      knownIdsByStore.set(
+        storeName,
+        new Set(existing.map((r) => r.id)),
+      );
+    }
+
+    for (const batch of batches) {
+      const store = tx.objectStore(batch.storeName);
+      const knownIds = knownIdsByStore.get(batch.storeName) ?? new Set<string>();
       const seenIds = new Set<string>([
         ...(batch.reservedIds ?? []),
-        ...existing.map((r) => r.id),
+        ...knownIds,
       ]);
 
       let added = 0;
@@ -317,7 +352,31 @@ export async function runAtomicUnifiedRestore(
           skipped += 1;
           continue;
         }
+
+        let refsValid = true;
+        for (const ref of batch.parentRefs ?? []) {
+          const refVal = (record as Record<string, unknown>)[ref.field];
+          if (refVal === undefined || refVal === null || refVal === '') {
+            if (!ref.optional) {
+              refsValid = false;
+              break;
+            }
+            continue;
+          }
+          const parentIds = knownIdsByStore.get(ref.parentStore);
+          if (typeof refVal !== 'string' || !parentIds?.has(refVal)) {
+            refsValid = false;
+            break;
+          }
+        }
+
+        if (!refsValid) {
+          skipped += 1;
+          continue;
+        }
+
         seenIds.add(record.id);
+        knownIds.add(record.id);
         await requestToPromise(store.add(record));
         added += 1;
       }

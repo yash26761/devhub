@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { projectRepository } from '../../repositories/projectRepository';
+import {
+  downloadJsonFile,
+  readJsonFileWithLimit,
+} from '../../utils/fileHelpers';
 import type {
   Project,
   ProjectDraft,
@@ -21,6 +25,9 @@ import {
 import { Card } from '../Card';
 import { EmptyState } from '../EmptyState';
 import { NavIcon } from '../Icons';
+import { getTabId, getTabPanelId } from '../../utils/tabIds';
+import { ProgressBar } from '../ProgressBar';
+import { Tabs } from '../Tabs';
 import { KanbanBoard } from './KanbanBoard';
 import { ProjectForm } from './ProjectForm';
 import styles from './ProjectManager.module.css';
@@ -280,13 +287,10 @@ export function ProjectManagerView() {
       return;
     }
     const json = serializeProjectBackup(projects, tasks);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `devhub-projects-${new Date().toISOString().slice(0, 10)}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadJsonFile(
+      `devhub-projects-${new Date().toISOString().slice(0, 10)}.json`,
+      json,
+    );
     setBanner({
       type: 'success',
       text: `Exported ${projects.length} project(s) and ${tasks.length} task(s).`,
@@ -300,7 +304,7 @@ export function ProjectManagerView() {
       return;
     }
     try {
-      const rawText = await file.text();
+      const rawText = await readJsonFileWithLimit(file);
       const parsed = parseAndValidateProjectBackup(rawText);
       if (!parsed.ok) {
         setBanner({ type: 'error', text: parsed.error });
@@ -339,6 +343,7 @@ export function ProjectManagerView() {
           <button
             type="button"
             className={`${styles.tabBtn} ${taskDisplayMode === 'list' ? styles.tabBtnActive : ''}`}
+            aria-pressed={taskDisplayMode === 'list'}
             onClick={() => setTaskDisplayMode('list')}
           >
             Task List
@@ -346,6 +351,7 @@ export function ProjectManagerView() {
           <button
             type="button"
             className={`${styles.tabBtn} ${taskDisplayMode === 'kanban' ? styles.tabBtnActive : ''}`}
+            aria-pressed={taskDisplayMode === 'kanban'}
             onClick={() => setTaskDisplayMode('kanban')}
           >
             Kanban Board
@@ -575,44 +581,26 @@ export function ProjectManagerView() {
         </div>
       )}
 
-      <div className={styles.tabBar} role="tablist" aria-label="Project views">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mainTab === 'overview'}
-          className={`${styles.tabBtn} ${mainTab === 'overview' ? styles.tabBtnActive : ''}`}
-          onClick={() => {
-            setMainTab('overview');
-            setFormState({ kind: 'none' });
-          }}
-        >
-          Overview ({projects.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mainTab === 'details'}
-          className={`${styles.tabBtn} ${mainTab === 'details' ? styles.tabBtnActive : ''}`}
-          onClick={() => {
-            setMainTab('details');
-            setFormState({ kind: 'none' });
-          }}
-        >
-          Project Details
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mainTab === 'tasks'}
-          className={`${styles.tabBtn} ${mainTab === 'tasks' ? styles.tabBtnActive : ''}`}
-          onClick={() => {
-            setMainTab('tasks');
-            setFormState({ kind: 'none' });
-          }}
-        >
-          All Tasks ({tasks.length})
-        </button>
-      </div>
+      <Tabs
+        items={[
+          { id: 'overview' as const, label: 'Overview', badge: projects.length },
+          { id: 'details' as const, label: 'Project Details' },
+          { id: 'tasks' as const, label: 'All Tasks', badge: tasks.length },
+        ]}
+        activeId={mainTab}
+        onChange={(tab) => {
+          setMainTab(tab);
+          setFormState({ kind: 'none' });
+        }}
+        ariaLabel="Project views"
+        idPrefix="projects"
+      />
+
+      <div
+        role="tabpanel"
+        id={getTabPanelId('projects', mainTab)}
+        aria-labelledby={getTabId('projects', mainTab)}
+      >
 
       {formState.kind === 'create-project' && (
         <ProjectForm
@@ -760,12 +748,10 @@ export function ProjectManagerView() {
                         </span>
                         <span>{progress.percentage}%</span>
                       </div>
-                      <div className={styles.progressTrack}>
-                        <div
-                          className={styles.progressFill}
-                          style={{ width: `${progress.percentage}%` }}
-                        />
-                      </div>
+                      <ProgressBar
+                        value={progress.percentage}
+                        label={`${project.title} completion`}
+                      />
                     </div>
                   </button>
                 );
@@ -870,12 +856,10 @@ export function ProjectManagerView() {
                       </span>
                       <span>{progress.percentage}%</span>
                     </div>
-                    <div className={styles.progressTrack}>
-                      <div
-                        className={styles.progressFill}
-                        style={{ width: `${progress.percentage}%` }}
-                      />
-                    </div>
+                    <ProgressBar
+                      value={progress.percentage}
+                      label={`${selectedProject.title} completion`}
+                    />
                   </div>
                 );
               })()}
@@ -904,6 +888,7 @@ export function ProjectManagerView() {
       ) : (
         renderTaskSection(true)
       )}
+      </div>
     </div>
   );
 }

@@ -112,6 +112,48 @@ export type BackupParseResult =
   | { ok: true; snippets: CodeSnippet[] }
   | { ok: false; error: string };
 
+export function validateSnippetBackupObject(
+  parsed: unknown,
+): BackupParseResult {
+  if (typeof parsed !== 'object' || parsed === null) {
+    return { ok: false, error: 'Backup root must be a JSON object.' };
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  if (obj.version !== 1 || !Array.isArray(obj.snippets)) {
+    return {
+      ok: false,
+      error:
+        'Unsupported backup format. Expected version 1 with a snippets array.',
+    };
+  }
+
+  const validated: CodeSnippet[] = [];
+  for (let i = 0; i < obj.snippets.length; i += 1) {
+    const item = obj.snippets[i];
+    if (!isValidSnippetRecord(item)) {
+      return {
+        ok: false,
+        error: `Invalid snippet entry at index ${i}. Import aborted without modifying existing snippets.`,
+      };
+    }
+    validated.push({
+      id: item.id,
+      title: item.title,
+      description: item.description,
+      language: item.language,
+      code: item.code,
+      category: item.category,
+      tags: [...item.tags],
+      isFavorite: item.isFavorite,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    });
+  }
+
+  return { ok: true, snippets: validated };
+}
+
 export function parseAndValidateSnippetBackup(
   rawJson: string,
 ): BackupParseResult {
@@ -126,32 +168,5 @@ export function parseAndValidateSnippetBackup(
     return { ok: false, error: 'Backup file is not valid JSON.' };
   }
 
-  if (typeof parsed !== 'object' || parsed === null) {
-    return { ok: false, error: 'Backup root must be a JSON object.' };
-  }
-
-  const obj = parsed as Record<string, unknown>;
-  if (obj.version !== 1 || !Array.isArray(obj.snippets)) {
-    return {
-      ok: false,
-      error: 'Unsupported backup format. Expected version 1 with a snippets array.',
-    };
-  }
-
-  const validated: CodeSnippet[] = [];
-  for (let i = 0; i < obj.snippets.length; i += 1) {
-    const item = obj.snippets[i];
-    if (!isValidSnippetRecord(item)) {
-      return {
-        ok: false,
-        error: `Invalid snippet entry at index ${i}. Import aborted without modifying existing snippets.`,
-      };
-    }
-    validated.push({
-      ...item,
-      tags: [...item.tags],
-    });
-  }
-
-  return { ok: true, snippets: validated };
+  return validateSnippetBackupObject(parsed);
 }

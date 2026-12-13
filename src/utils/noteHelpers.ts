@@ -85,20 +85,9 @@ export type NoteBackupParseResult =
   | { ok: true; notes: DeveloperNote[] }
   | { ok: false; error: string };
 
-export function parseAndValidateNoteBackup(
-  rawJson: string,
+export function validateNoteBackupObject(
+  parsed: unknown,
 ): NoteBackupParseResult {
-  if (!rawJson.trim()) {
-    return { ok: false, error: 'Backup file is empty.' };
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return { ok: false, error: 'Backup file is not valid JSON.' };
-  }
-
   if (typeof parsed !== 'object' || parsed === null) {
     return { ok: false, error: 'Backup root must be a JSON object.' };
   }
@@ -122,12 +111,36 @@ export function parseAndValidateNoteBackup(
       };
     }
     validated.push({
-      ...item,
+      id: item.id,
+      title: item.title,
+      content: item.content,
+      folder: item.folder,
       tags: [...item.tags],
+      isPinned: item.isPinned,
+      isFavorite: item.isFavorite,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
     });
   }
 
   return { ok: true, notes: validated };
+}
+
+export function parseAndValidateNoteBackup(
+  rawJson: string,
+): NoteBackupParseResult {
+  if (!rawJson.trim()) {
+    return { ok: false, error: 'Backup file is empty.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { ok: false, error: 'Backup file is not valid JSON.' };
+  }
+
+  return validateNoteBackupObject(parsed);
 }
 
 /**

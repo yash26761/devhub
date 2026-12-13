@@ -37,7 +37,18 @@ export interface FocusRepository {
     tasks: readonly FocusTask[];
     sessions: readonly FocusSession[];
     goals: readonly FocusDailyGoal[];
-  }): Promise<{ addedCount: number; skippedCount: number }>;
+  }): Promise<{
+    addedCount: number;
+    skippedCount: number;
+    addedTaskIds: string[];
+    addedSessionIds: string[];
+    addedGoalIds: string[];
+  }>;
+  rollbackImport?(ids: {
+    taskIds: readonly string[];
+    sessionIds: readonly string[];
+    goalIds: readonly string[];
+  }): Promise<void>;
 }
 
 function nextId(prefix: string): string {
@@ -160,7 +171,7 @@ export class IndexedDbFocusRepository implements FocusRepository {
     tasks: readonly FocusTask[];
     sessions: readonly FocusSession[];
     goals: readonly FocusDailyGoal[];
-  }): Promise<{ addedCount: number; skippedCount: number }> {
+  }) {
     const tRes = await this.taskStore.importMany(data.tasks);
     const sRes = await this.sessionStore.importMany(data.sessions);
     const gRes = await this.goalStore.importMany(data.goals);
@@ -169,6 +180,9 @@ export class IndexedDbFocusRepository implements FocusRepository {
         tRes.added.length + sRes.added.length + gRes.added.length,
       skippedCount:
         tRes.skippedCount + sRes.skippedCount + gRes.skippedCount,
+      addedTaskIds: tRes.added.map((t) => t.id),
+      addedSessionIds: sRes.added.map((s) => s.id),
+      addedGoalIds: gRes.added.map((g) => g.id),
     };
   }
 
@@ -249,33 +263,52 @@ export class InMemoryFocusRepository implements FocusRepository {
     tasks: readonly FocusTask[];
     sessions: readonly FocusSession[];
     goals: readonly FocusDailyGoal[];
-  }): Promise<{ addedCount: number; skippedCount: number }> {
-    let addedCount = 0;
+  }) {
+    const addedTaskIds: string[] = [];
+    const addedSessionIds: string[] = [];
+    const addedGoalIds: string[] = [];
     let skippedCount = 0;
 
     for (const t of data.tasks) {
       if (this.tasks.has(t.id)) skippedCount += 1;
       else {
         this.tasks.set(t.id, t);
-        addedCount += 1;
+        addedTaskIds.push(t.id);
       }
     }
     for (const s of data.sessions) {
       if (this.sessions.has(s.id)) skippedCount += 1;
       else {
         this.sessions.set(s.id, s);
-        addedCount += 1;
+        addedSessionIds.push(s.id);
       }
     }
     for (const g of data.goals) {
       if (this.goals.has(g.id)) skippedCount += 1;
       else {
         this.goals.set(g.id, g);
-        addedCount += 1;
+        addedGoalIds.push(g.id);
       }
     }
 
-    return { addedCount, skippedCount };
+    return {
+      addedCount:
+        addedTaskIds.length + addedSessionIds.length + addedGoalIds.length,
+      skippedCount,
+      addedTaskIds,
+      addedSessionIds,
+      addedGoalIds,
+    };
+  }
+
+  async rollbackImport(ids: {
+    taskIds: readonly string[];
+    sessionIds: readonly string[];
+    goalIds: readonly string[];
+  }): Promise<void> {
+    for (const id of ids.taskIds) this.tasks.delete(id);
+    for (const id of ids.sessionIds) this.sessions.delete(id);
+    for (const id of ids.goalIds) this.goals.delete(id);
   }
 
   async saveGoal(

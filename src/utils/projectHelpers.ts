@@ -187,20 +187,9 @@ export type ProjectBackupParseResult =
   | { ok: true; projects: Project[]; tasks: ProjectTask[] }
   | { ok: false; error: string };
 
-export function parseAndValidateProjectBackup(
-  rawJson: string,
+export function validateProjectBackupObject(
+  parsed: unknown,
 ): ProjectBackupParseResult {
-  if (!rawJson.trim()) {
-    return { ok: false, error: 'Backup file is empty.' };
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return { ok: false, error: 'Backup file is not valid JSON.' };
-  }
-
   if (typeof parsed !== 'object' || parsed === null) {
     return { ok: false, error: 'Backup root must be a JSON object.' };
   }
@@ -229,7 +218,17 @@ export function parseAndValidateProjectBackup(
       };
     }
     projectIds.add(item.id);
-    projects.push({ ...item, tags: [...item.tags] });
+    projects.push({
+      id: item.id,
+      title: item.title,
+      description: item.description,
+      status: item.status,
+      startDate: item.startDate,
+      targetDate: item.targetDate,
+      tags: [...item.tags],
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    });
   }
 
   const tasks: ProjectTask[] = [];
@@ -247,8 +246,35 @@ export function parseAndValidateProjectBackup(
         error: `Task "${item.title}" references missing project "${item.projectId}". Import aborted to preserve referential integrity.`,
       };
     }
-    tasks.push({ ...item });
+    tasks.push({
+      id: item.id,
+      projectId: item.projectId,
+      title: item.title,
+      description: item.description,
+      priority: item.priority,
+      status: item.status,
+      dueDate: item.dueDate,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    });
   }
 
   return { ok: true, projects, tasks };
+}
+
+export function parseAndValidateProjectBackup(
+  rawJson: string,
+): ProjectBackupParseResult {
+  if (!rawJson.trim()) {
+    return { ok: false, error: 'Backup file is empty.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { ok: false, error: 'Backup file is not valid JSON.' };
+  }
+
+  return validateProjectBackupObject(parsed);
 }

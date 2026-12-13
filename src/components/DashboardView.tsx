@@ -14,6 +14,7 @@ import { Card } from './Card';
 import styles from './DashboardView.module.css';
 import { EmptyState } from './EmptyState';
 import { ArrowRightIcon, NavIcon } from './Icons';
+import { ProgressBar } from './ProgressBar';
 
 interface DashboardViewProps {
   onNavigate: (id: NavItemId) => void;
@@ -207,12 +208,10 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                   sessions · {summary.focusMinutesProgressPercent}% of{' '}
                   {summary.focusTargetMinutes}m goal
                 </p>
-                <div className={styles.progressTrack}>
-                  <div
-                    className={styles.progressFill}
-                    style={{ width: `${summary.focusMinutesProgressPercent}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  value={summary.focusMinutesProgressPercent}
+                  label="Daily focus minutes goal"
+                />
               </button>
 
               <button
@@ -253,14 +252,10 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                   {summary.learningTargetLessons} today (
                   {summary.learningMinutesProgressPercent}%)
                 </p>
-                <div className={styles.progressTrack}>
-                  <div
-                    className={styles.progressFill}
-                    style={{
-                      width: `${summary.learningMinutesProgressPercent}%`,
-                    }}
-                  />
-                </div>
+                <ProgressBar
+                  value={summary.learningMinutesProgressPercent}
+                  label="Daily learning minutes goal"
+                />
               </button>
             </div>
           </section>
@@ -306,12 +301,10 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                             </span>
                           )}
                         </div>
-                        <div className={styles.progressTrack}>
-                          <div
-                            className={styles.progressFill}
-                            style={{ width: `${progress.percentage}%` }}
-                          />
-                        </div>
+                        <ProgressBar
+                          value={progress.percentage}
+                          label={`${project.title} completion`}
+                        />
                       </button>
                     ),
                   )}

@@ -317,20 +317,9 @@ export type LearningBackupParseResult =
   | { ok: true; payload: LearningBackupPayload }
   | { ok: false; error: string };
 
-export function parseAndValidateLearningBackup(
-  rawJson: string,
+export function validateLearningBackupObject(
+  parsed: unknown,
 ): LearningBackupParseResult {
-  if (!rawJson.trim()) {
-    return { ok: false, error: 'Backup file is empty.' };
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return { ok: false, error: 'Backup file is not valid JSON.' };
-  }
-
   if (typeof parsed !== 'object' || parsed === null) {
     return { ok: false, error: 'Backup root must be a JSON object.' };
   }
@@ -360,7 +349,14 @@ export function parseAndValidateLearningBackup(
       return { ok: false, error: `Invalid learning path at index ${i}.` };
     }
     pathIds.add(p.id);
-    paths.push({ ...p });
+    paths.push({
+      id: p.id,
+      title: p.title,
+      topic: p.topic,
+      description: p.description,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    });
   }
 
   const courseIds = new Set<string>();
@@ -377,7 +373,15 @@ export function parseAndValidateLearningBackup(
       };
     }
     courseIds.add(c.id);
-    courses.push({ ...c, tags: [...c.tags] });
+    courses.push({
+      id: c.id,
+      pathId: c.pathId,
+      title: c.title,
+      description: c.description,
+      tags: [...c.tags],
+      createdAt: c.createdAt,
+      updatedAt: c.updatedAt,
+    });
   }
 
   const lessonIds = new Set<string>();
@@ -394,7 +398,16 @@ export function parseAndValidateLearningBackup(
       };
     }
     lessonIds.add(l.id);
-    lessons.push({ ...l });
+    lessons.push({
+      id: l.id,
+      courseId: l.courseId,
+      title: l.title,
+      status: l.status,
+      completedAt: l.completedAt,
+      dateKey: l.dateKey,
+      createdAt: l.createdAt,
+      updatedAt: l.updatedAt,
+    });
   }
 
   const studyLogs: LearningStudyLog[] = [];
@@ -415,7 +428,15 @@ export function parseAndValidateLearningBackup(
         error: `Study log references missing lesson "${s.lessonId}".`,
       };
     }
-    studyLogs.push({ ...s });
+    studyLogs.push({
+      id: s.id,
+      courseId: s.courseId,
+      lessonId: s.lessonId,
+      topic: s.topic,
+      minutes: s.minutes,
+      dateKey: s.dateKey,
+      loggedAt: s.loggedAt,
+    });
   }
 
   const goals: LearningDailyGoal[] = [];
@@ -424,7 +445,12 @@ export function parseAndValidateLearningBackup(
     if (!isValidGoal(g)) {
       return { ok: false, error: `Invalid daily goal at index ${i}.` };
     }
-    goals.push({ ...g });
+    goals.push({
+      id: g.id,
+      targetLessons: g.targetLessons,
+      targetMinutes: g.targetMinutes,
+      updatedAt: g.updatedAt,
+    });
   }
 
   const bookmarks: ResourceBookmark[] = [];
@@ -436,7 +462,15 @@ export function parseAndValidateLearningBackup(
         error: `Invalid or unsafe bookmark at index ${i}.`,
       };
     }
-    bookmarks.push({ ...b, tags: [...b.tags] });
+    bookmarks.push({
+      id: b.id,
+      title: b.title,
+      url: b.url,
+      description: b.description,
+      tags: [...b.tags],
+      createdAt: b.createdAt,
+      updatedAt: b.updatedAt,
+    });
   }
 
   return {
@@ -444,7 +478,7 @@ export function parseAndValidateLearningBackup(
     payload: {
       version: 1,
       exportedAt:
-        typeof obj.exportedAt === 'string'
+        typeof obj.exportedAt === 'string' && !Number.isNaN(Date.parse(obj.exportedAt))
           ? obj.exportedAt
           : new Date().toISOString(),
       paths,
@@ -455,4 +489,21 @@ export function parseAndValidateLearningBackup(
       bookmarks,
     },
   };
+}
+
+export function parseAndValidateLearningBackup(
+  rawJson: string,
+): LearningBackupParseResult {
+  if (!rawJson.trim()) {
+    return { ok: false, error: 'Backup file is empty.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { ok: false, error: 'Backup file is not valid JSON.' };
+  }
+
+  return validateLearningBackupObject(parsed);
 }

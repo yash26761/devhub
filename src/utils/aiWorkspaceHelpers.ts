@@ -176,20 +176,9 @@ export type AiBackupParseResult =
   | { ok: true; payload: AiWorkspaceBackupPayload }
   | { ok: false; error: string };
 
-export function parseAndValidateAiWorkspaceBackup(
-  rawJson: string,
+export function validateAiWorkspaceBackupObject(
+  parsed: unknown,
 ): AiBackupParseResult {
-  if (!rawJson.trim()) {
-    return { ok: false, error: 'Backup file is empty.' };
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return { ok: false, error: 'Backup file is not valid JSON.' };
-  }
-
   if (typeof parsed !== 'object' || parsed === null) {
     return { ok: false, error: 'Backup root must be a JSON object.' };
   }
@@ -216,7 +205,18 @@ export function parseAndValidateAiWorkspaceBackup(
         error: `Invalid custom prompt at index ${i}. Import aborted.`,
       };
     }
-    prompts.push({ ...p, tags: [...p.tags] });
+    prompts.push({
+      id: p.id,
+      title: p.title,
+      category: p.category,
+      description: p.description,
+      template: p.template,
+      tags: [...p.tags],
+      isFavorite: p.isFavorite,
+      source: 'custom',
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    });
   }
 
   const notes: AiRunbookNote[] = [];
@@ -228,7 +228,15 @@ export function parseAndValidateAiWorkspaceBackup(
         error: `Invalid AI note at index ${i}. Import aborted.`,
       };
     }
-    notes.push({ ...n, tags: [...n.tags] });
+    notes.push({
+      id: n.id,
+      title: n.title,
+      promptText: n.promptText,
+      responseNotes: n.responseNotes,
+      tags: [...n.tags],
+      createdAt: n.createdAt,
+      updatedAt: n.updatedAt,
+    });
   }
 
   return {
@@ -236,11 +244,28 @@ export function parseAndValidateAiWorkspaceBackup(
     payload: {
       version: 1,
       exportedAt:
-        typeof obj.exportedAt === 'string'
+        typeof obj.exportedAt === 'string' && !Number.isNaN(Date.parse(obj.exportedAt))
           ? obj.exportedAt
           : new Date().toISOString(),
       prompts,
       notes,
     },
   };
+}
+
+export function parseAndValidateAiWorkspaceBackup(
+  rawJson: string,
+): AiBackupParseResult {
+  if (!rawJson.trim()) {
+    return { ok: false, error: 'Backup file is empty.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { ok: false, error: 'Backup file is not valid JSON.' };
+  }
+
+  return validateAiWorkspaceBackupObject(parsed);
 }

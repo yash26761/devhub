@@ -36,6 +36,7 @@ import { getLocalIsoDate } from '../../utils/projectHelpers';
 import { Card } from '../Card';
 import { EmptyState } from '../EmptyState';
 import { NavIcon } from '../Icons';
+import { ProgressBar } from '../ProgressBar';
 import { FocusTimer } from './FocusTimer';
 import styles from './FocusWorkspace.module.css';
 
@@ -45,7 +46,15 @@ interface BannerState {
 }
 
 export function FocusWorkspaceView() {
-  const [todayKey] = useState(() => getLocalIsoDate());
+  const [todayKey, setTodayKey] = useState(() => getLocalIsoDate());
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const current = getLocalIsoDate();
+      setTodayKey((prev) => (prev === current ? prev : current));
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
   const [settings, setSettings] = useState<FocusTimerSettings>(loadTimerSettings);
   const [timer, setTimer] = useState<ActiveTimerState>(() => {
     const restored = loadActiveTimerState();
@@ -421,12 +430,10 @@ export function FocusWorkspaceView() {
                   </span>
                   <span>{dailySummary.sessionProgressPercent}%</span>
                 </div>
-                <div className={styles.progressTrack}>
-                  <div
-                    className={styles.progressFill}
-                    style={{ width: `${dailySummary.sessionProgressPercent}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  value={dailySummary.sessionProgressPercent}
+                  label="Daily focus sessions goal"
+                />
               </div>
 
               <div className={styles.progressBlock}>
@@ -437,12 +444,10 @@ export function FocusWorkspaceView() {
                   </span>
                   <span>{dailySummary.minutesProgressPercent}%</span>
                 </div>
-                <div className={styles.progressTrack}>
-                  <div
-                    className={styles.progressFill}
-                    style={{ width: `${dailySummary.minutesProgressPercent}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  value={dailySummary.minutesProgressPercent}
+                  label="Daily focus minutes goal"
+                />
               </div>
 
               <form onSubmit={handleSaveGoal} className={styles.settingsGrid}>
@@ -537,6 +542,7 @@ export function FocusWorkspaceView() {
                       <button
                         type="button"
                         className={styles.dangerBtn}
+                        aria-label={`Delete focus task ${task.title}`}
                         onClick={() => void handleDeleteTask(task.id)}
                       >
                         Delete

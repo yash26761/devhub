@@ -16,6 +16,10 @@ import type {
   WorkspacePreferences,
 } from '../../types/settings';
 import {
+  downloadJsonFile,
+  readJsonFileWithLimit,
+} from '../../utils/fileHelpers';
+import {
   computeBackupPreflight,
   DEFAULT_PREFERENCES,
   executeUnifiedRestore,
@@ -129,13 +133,10 @@ export function SettingsView({
         theme,
         preferences,
       );
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `devhub-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      downloadJsonFile(
+        `devhub-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`,
+        json,
+      );
       setBanner({
         type: 'success',
         text: 'Unified workspace backup exported (no secrets included).',
@@ -161,7 +162,8 @@ export function SettingsView({
     setBanner(null);
     setRestoreOutcomes(null);
     try {
-      const parsed = parseAndValidateUnifiedBackup(await file.text());
+      const content = await readJsonFileWithLimit(file);
+      const parsed = parseAndValidateUnifiedBackup(content);
       if (!parsed.ok) {
         setPendingBackup(null);
         setPreflight(null);

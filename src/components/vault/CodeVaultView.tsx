@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { snippetRepository } from '../../repositories/snippetRepository';
 import type { CodeSnippet, SnippetDraft } from '../../types/snippet';
 import {
+  downloadJsonFile,
+  readJsonFileWithLimit,
+} from '../../utils/fileHelpers';
+import {
   filterSnippets,
   parseAndValidateSnippetBackup,
   serializeSnippetsBackup,
@@ -175,13 +179,10 @@ export function CodeVaultView() {
       return;
     }
     const json = serializeSnippetsBackup(snippets);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `devhub-code-vault-${new Date().toISOString().slice(0, 10)}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadJsonFile(
+      `devhub-code-vault-${new Date().toISOString().slice(0, 10)}.json`,
+      json,
+    );
     setBanner({
       type: 'success',
       text: `Exported ${snippets.length} snippet${snippets.length === 1 ? '' : 's'} to JSON.`,
@@ -196,7 +197,7 @@ export function CodeVaultView() {
     }
 
     try {
-      const rawText = await file.text();
+      const rawText = await readJsonFileWithLimit(file);
       const parsed = parseAndValidateSnippetBackup(rawText);
       if (!parsed.ok) {
         setBanner({ type: 'error', text: parsed.error });

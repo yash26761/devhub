@@ -23,6 +23,14 @@ export type PathDeleteMode = 'unlink' | 'cascade';
 export interface LearningBackupImportSummary {
   addedCount: number;
   skippedCount: number;
+  addedIds?: {
+    pathIds: string[];
+    courseIds: string[];
+    lessonIds: string[];
+    logIds: string[];
+    goalIds: string[];
+    bookmarkIds: string[];
+  };
 }
 
 export interface LearningRepository {
@@ -62,6 +70,14 @@ export interface LearningRepository {
   importBackup(
     payload: LearningBackupPayload,
   ): Promise<LearningBackupImportSummary>;
+  rollbackImport?(ids: {
+    pathIds: readonly string[];
+    courseIds: readonly string[];
+    lessonIds: readonly string[];
+    logIds: readonly string[];
+    goalIds: readonly string[];
+    bookmarkIds: readonly string[];
+  }): Promise<void>;
 }
 
 function nextId(prefix: string): string {
@@ -599,21 +615,26 @@ export class InMemoryLearningRepository implements LearningRepository {
   async importBackup(
     payload: LearningBackupPayload,
   ): Promise<LearningBackupImportSummary> {
-    let addedCount = 0;
+    const pathIds: string[] = [];
+    const courseIds: string[] = [];
+    const lessonIds: string[] = [];
+    const logIds: string[] = [];
+    const goalIds: string[] = [];
+    const bookmarkIds: string[] = [];
     let skippedCount = 0;
 
     for (const p of payload.paths) {
       if (this.paths.has(p.id)) skippedCount += 1;
       else {
         this.paths.set(p.id, p);
-        addedCount += 1;
+        pathIds.push(p.id);
       }
     }
     for (const c of payload.courses) {
       if (this.courses.has(c.id)) skippedCount += 1;
       else {
         this.courses.set(c.id, c);
-        addedCount += 1;
+        courseIds.push(c.id);
       }
     }
     for (const l of payload.lessons) {
@@ -621,32 +642,65 @@ export class InMemoryLearningRepository implements LearningRepository {
         skippedCount += 1;
       } else {
         this.lessons.set(l.id, l);
-        addedCount += 1;
+        lessonIds.push(l.id);
       }
     }
     for (const s of payload.studyLogs) {
       if (this.logs.has(s.id)) skippedCount += 1;
       else {
         this.logs.set(s.id, s);
-        addedCount += 1;
+        logIds.push(s.id);
       }
     }
     for (const g of payload.goals) {
       if (this.goals.has(g.id)) skippedCount += 1;
       else {
         this.goals.set(g.id, g);
-        addedCount += 1;
+        goalIds.push(g.id);
       }
     }
     for (const b of payload.bookmarks) {
       if (this.bookmarks.has(b.id)) skippedCount += 1;
       else {
         this.bookmarks.set(b.id, b);
-        addedCount += 1;
+        bookmarkIds.push(b.id);
       }
     }
 
-    return { addedCount, skippedCount };
+    return {
+      addedCount:
+        pathIds.length +
+        courseIds.length +
+        lessonIds.length +
+        logIds.length +
+        goalIds.length +
+        bookmarkIds.length,
+      skippedCount,
+      addedIds: {
+        pathIds,
+        courseIds,
+        lessonIds,
+        logIds,
+        goalIds,
+        bookmarkIds,
+      },
+    };
+  }
+
+  async rollbackImport(ids: {
+    pathIds: readonly string[];
+    courseIds: readonly string[];
+    lessonIds: readonly string[];
+    logIds: readonly string[];
+    goalIds: readonly string[];
+    bookmarkIds: readonly string[];
+  }): Promise<void> {
+    for (const id of ids.bookmarkIds) this.bookmarks.delete(id);
+    for (const id of ids.goalIds) this.goals.delete(id);
+    for (const id of ids.logIds) this.logs.delete(id);
+    for (const id of ids.lessonIds) this.lessons.delete(id);
+    for (const id of ids.courseIds) this.courses.delete(id);
+    for (const id of ids.pathIds) this.paths.delete(id);
   }
 }
 

@@ -65,6 +65,7 @@ export function FocusTimer({
         <button
           type="button"
           className={`${styles.modeBtn} ${timer.mode === 'work' ? styles.modeBtnActive : ''}`}
+          aria-pressed={timer.mode === 'work'}
           onClick={() => onSwitchMode('work')}
         >
           Focus ({settings.workMinutes}m)
@@ -72,6 +73,7 @@ export function FocusTimer({
         <button
           type="button"
           className={`${styles.modeBtn} ${timer.mode === 'break' ? styles.modeBtnActive : ''}`}
+          aria-pressed={timer.mode === 'break'}
           onClick={() => onSwitchMode('break')}
         >
           Break ({settings.breakMinutes}m)

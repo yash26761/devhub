@@ -18,6 +18,10 @@ import {
   saveLocalProviderProfile,
 } from '../../repositories/aiWorkspaceRepository';
 import { noteRepository } from '../../repositories/noteRepository';
+import {
+  downloadJsonFile,
+  readJsonFileWithLimit,
+} from '../../utils/fileHelpers';
 import type {
   AiRunbookNote,
   CustomPrompt,
@@ -39,6 +43,8 @@ import { Card } from '../Card';
 import { CopyButton } from '../CopyButton';
 import { EmptyState } from '../EmptyState';
 import { NavIcon } from '../Icons';
+import { getTabId, getTabPanelId } from '../../utils/tabIds';
+import { Tabs } from '../Tabs';
 import styles from './AiWorkspace.module.css';
 
 type AiTab = 'prompts' | 'notes' | 'profile';
@@ -464,13 +470,10 @@ export function AiWorkspaceView() {
 
   const handleExport = () => {
     const json = serializeAiWorkspaceBackup(customPrompts, aiNotes);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `devhub-ai-workspace-${new Date().toISOString().slice(0, 10)}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadJsonFile(
+      `devhub-ai-workspace-${new Date().toISOString().slice(0, 10)}.json`,
+      json,
+    );
     setBanner({ type: 'success', text: 'AI Workspace backup exported.' });
   };
 
@@ -480,7 +483,8 @@ export function AiWorkspaceView() {
     if (!file) return;
 
     try {
-      const parsed = parseAndValidateAiWorkspaceBackup(await file.text());
+      const content = await readJsonFileWithLimit(file);
+      const parsed = parseAndValidateAiWorkspaceBackup(content);
       if (!parsed.ok) {
         setBanner({ type: 'error', text: parsed.error });
         return;
@@ -566,36 +570,34 @@ export function AiWorkspaceView() {
         </div>
       )}
 
-      <div className={styles.tabBar} role="tablist" aria-label="AI Workspace sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'prompts'}
-          className={`${styles.tabBtn} ${activeTab === 'prompts' ? styles.tabBtnActive : ''}`}
-          onClick={() => setActiveTab('prompts')}
-        >
-          Prompt Library & Composer ({allPrompts.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'notes'}
-          className={`${styles.tabBtn} ${activeTab === 'notes' ? styles.tabBtnActive : ''}`}
-          onClick={() => setActiveTab('notes')}
-        >
-          Local AI Notes ({aiNotes.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'profile'}
-          className={`${styles.tabBtn} ${activeTab === 'profile' ? styles.tabBtnActive : ''}`}
-          onClick={() => setActiveTab('profile')}
-        >
-          Local Provider Profile
-        </button>
-      </div>
+      <Tabs
+        items={[
+          {
+            id: 'prompts' as const,
+            label: 'Prompt Library & Composer',
+            badge: allPrompts.length,
+          },
+          {
+            id: 'notes' as const,
+            label: 'Local AI Notes',
+            badge: aiNotes.length,
+          },
+          {
+            id: 'profile' as const,
+            label: 'Local Provider Profile',
+          },
+        ]}
+        activeId={activeTab}
+        onChange={setActiveTab}
+        ariaLabel="AI Workspace sections"
+        idPrefix="ai-workspace"
+      />
 
+      <div
+        role="tabpanel"
+        id={getTabPanelId('ai-workspace', activeTab)}
+        aria-labelledby={getTabId('ai-workspace', activeTab)}
+      >
       {isLoading ? (
         <Card>
           <p className={styles.subheading}>Loading AI Workspace...</p>
@@ -1270,6 +1272,7 @@ export function AiWorkspaceView() {
           </form>
         </Card>
       )}
+      </div>
     </div>
   );
 }

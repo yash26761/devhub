@@ -1,17 +1,7 @@
-import { useEffect, useState } from 'react';
-import { AiWorkspaceView } from './components/ai/AiWorkspaceView';
-import { CommandCenterView } from './components/commands/CommandCenterView';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { DashboardView } from './components/DashboardView';
-import { FocusWorkspaceView } from './components/focus/FocusWorkspaceView';
-import { LearningHubView } from './components/learning/LearningHubView';
-import { ModulePlaceholder } from './components/ModulePlaceholder';
-import { DeveloperNotesView } from './components/notes/DeveloperNotesView';
-import { ProjectManagerView } from './components/projects/ProjectManagerView';
 import { Sidebar } from './components/Sidebar';
-import { SettingsView } from './components/settings/SettingsView';
-import { DeveloperToolkitView } from './components/toolkit/DeveloperToolkitView';
 import { TopBar } from './components/TopBar';
-import { CodeVaultView } from './components/vault/CodeVaultView';
 import { NAV_ITEMS } from './data/navigation';
 import type { NavItemId, ThemeMode } from './types/navigation';
 import type { WorkspacePreferences } from './types/settings';
@@ -20,6 +10,54 @@ import {
   saveWorkspacePreferences,
 } from './utils/workspaceBackup';
 import './App.css';
+
+const AiWorkspaceView = lazy(() =>
+  import('./components/ai/AiWorkspaceView').then((m) => ({
+    default: m.AiWorkspaceView,
+  })),
+);
+const CommandCenterView = lazy(() =>
+  import('./components/commands/CommandCenterView').then((m) => ({
+    default: m.CommandCenterView,
+  })),
+);
+const FocusWorkspaceView = lazy(() =>
+  import('./components/focus/FocusWorkspaceView').then((m) => ({
+    default: m.FocusWorkspaceView,
+  })),
+);
+const LearningHubView = lazy(() =>
+  import('./components/learning/LearningHubView').then((m) => ({
+    default: m.LearningHubView,
+  })),
+);
+const DeveloperNotesView = lazy(() =>
+  import('./components/notes/DeveloperNotesView').then((m) => ({
+    default: m.DeveloperNotesView,
+  })),
+);
+const ProjectManagerView = lazy(() =>
+  import('./components/projects/ProjectManagerView').then((m) => ({
+    default: m.ProjectManagerView,
+  })),
+);
+const SettingsView = lazy(() =>
+  import('./components/settings/SettingsView').then((m) => ({
+    default: m.SettingsView,
+  })),
+);
+const DeveloperToolkitView = lazy(() =>
+  import('./components/toolkit/DeveloperToolkitView').then((m) => ({
+    default: m.DeveloperToolkitView,
+  })),
+);
+const CodeVaultView = lazy(() =>
+  import('./components/vault/CodeVaultView').then((m) => ({
+    default: m.CodeVaultView,
+  })),
+);
+
+const SIDEBAR_ID = 'devhub-sidebar';
 
 const THEME_STORAGE_KEY = 'devhub-theme';
 
@@ -45,6 +83,12 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 960px)').matches
+      : false,
+  );
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -61,17 +105,21 @@ export function App() {
   }, [preferences]);
 
   useEffect(() => {
-    if (!isMobileMenuOpen) {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return;
     }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+    const mq = window.matchMedia('(max-width: 960px)');
+    const handleChange = (event: MediaQueryListEvent) => {
+      setIsMobileViewport(event.matches);
+      if (!event.matches) {
         setIsMobileMenuOpen(false);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isMobileMenuOpen]);
+    mq.addEventListener('change', handleChange);
+    return () => {
+      mq.removeEventListener('change', handleChange);
+    };
+  }, []);
 
   const activeItem =
     NAV_ITEMS.find((item) => item.id === activeNavId) ?? NAV_ITEMS[0];
@@ -83,9 +131,12 @@ export function App() {
   return (
     <div className="shell">
       <Sidebar
+        id={SIDEBAR_ID}
         activeId={activeNavId}
         searchQuery={searchQuery}
         isOpen={isMobileMenuOpen}
+        isMobileViewport={isMobileViewport}
+        returnFocusRef={menuButtonRef}
         onSelect={setActiveNavId}
         onClose={() => setIsMobileMenuOpen(false)}
       />
@@ -98,40 +149,54 @@ export function App() {
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onOpenMenu={() => setIsMobileMenuOpen(true)}
+          isMenuOpen={isMobileMenuOpen}
+          sidebarId={SIDEBAR_ID}
+          menuButtonRef={menuButtonRef}
         />
 
         <main className="content">
-          {activeNavId === 'dashboard' ? (
-            <DashboardView onNavigate={setActiveNavId} />
-          ) : activeNavId === 'toolkit' ? (
-            <DeveloperToolkitView />
-          ) : activeNavId === 'code-vault' ? (
-            <CodeVaultView />
-          ) : activeNavId === 'command-center' ? (
-            <CommandCenterView />
-          ) : activeNavId === 'projects' ? (
-            <ProjectManagerView />
-          ) : activeNavId === 'focus' ? (
-            <FocusWorkspaceView />
-          ) : activeNavId === 'notes' ? (
-            <DeveloperNotesView />
-          ) : activeNavId === 'learning' ? (
-            <LearningHubView />
-          ) : activeNavId === 'ai-workspace' ? (
-            <AiWorkspaceView />
-          ) : activeNavId === 'settings' ? (
-            <SettingsView
-              theme={theme}
-              onChangeTheme={setTheme}
-              preferences={preferences}
-              onUpdatePreferences={setPreferences}
-            />
-          ) : (
-            <ModulePlaceholder
-              item={activeItem}
-              onReturnDashboard={() => setActiveNavId('dashboard')}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div
+                style={{
+                  padding: '24px',
+                  color: 'var(--text-secondary)',
+                  fontSize: '14px',
+                }}
+              >
+                Loading module...
+              </div>
+            }
+          >
+            {activeNavId === 'dashboard' ? (
+              <DashboardView onNavigate={setActiveNavId} />
+            ) : activeNavId === 'toolkit' ? (
+              <DeveloperToolkitView />
+            ) : activeNavId === 'code-vault' ? (
+              <CodeVaultView />
+            ) : activeNavId === 'command-center' ? (
+              <CommandCenterView />
+            ) : activeNavId === 'projects' ? (
+              <ProjectManagerView />
+            ) : activeNavId === 'focus' ? (
+              <FocusWorkspaceView />
+            ) : activeNavId === 'notes' ? (
+              <DeveloperNotesView />
+            ) : activeNavId === 'learning' ? (
+              <LearningHubView />
+            ) : activeNavId === 'ai-workspace' ? (
+              <AiWorkspaceView />
+            ) : activeNavId === 'settings' ? (
+              <SettingsView
+                theme={theme}
+                onChangeTheme={setTheme}
+                preferences={preferences}
+                onUpdatePreferences={setPreferences}
+              />
+            ) : (
+              <DashboardView onNavigate={setActiveNavId} />
+            )}
+          </Suspense>
         </main>
       </div>
     </div>

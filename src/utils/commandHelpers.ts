@@ -82,20 +82,9 @@ export type CommandBackupParseResult =
   | { ok: true; commands: CustomCommand[] }
   | { ok: false; error: string };
 
-export function parseAndValidateCommandBackup(
-  rawJson: string,
+export function validateCommandBackupObject(
+  parsed: unknown,
 ): CommandBackupParseResult {
-  if (!rawJson.trim()) {
-    return { ok: false, error: 'Backup file is empty.' };
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return { ok: false, error: 'Backup file is not valid JSON.' };
-  }
-
   if (typeof parsed !== 'object' || parsed === null) {
     return { ok: false, error: 'Backup root must be a JSON object.' };
   }
@@ -119,10 +108,37 @@ export function parseAndValidateCommandBackup(
       };
     }
     validated.push({
-      ...item,
+      id: item.id,
+      name: item.name,
+      command: item.command,
+      description: item.description,
+      category: item.category,
       tags: [...item.tags],
+      example: item.example,
+      argumentsNote: item.argumentsNote,
+      source: 'custom',
+      isFavorite: item.isFavorite,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
     });
   }
 
   return { ok: true, commands: validated };
+}
+
+export function parseAndValidateCommandBackup(
+  rawJson: string,
+): CommandBackupParseResult {
+  if (!rawJson.trim()) {
+    return { ok: false, error: 'Backup file is empty.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { ok: false, error: 'Backup file is not valid JSON.' };
+  }
+
+  return validateCommandBackupObject(parsed);
 }

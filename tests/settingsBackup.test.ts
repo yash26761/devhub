@@ -12,6 +12,10 @@ import {
   UNIFIED_STORES,
 } from '../src/repositories/unifiedDb.ts';
 import {
+  MAX_BACKUP_FILE_BYTES,
+  readJsonFileWithLimit,
+} from '../src/utils/fileHelpers.ts';
+import {
   computeBackupPreflight,
   DEFAULT_PREFERENCES,
   executeUnifiedRestore,
@@ -159,7 +163,7 @@ test('Unified backup export includes all 7 modules and restores cleanly without 
   });
 
   const parsed = parseAndValidateUnifiedBackup(json);
-  assert.equal(parsed.ok, true);
+  assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.error);
   if (!parsed.ok) return;
 
   assert.equal(parsed.data.theme, 'dark');
@@ -241,7 +245,7 @@ test('Unified restore rolls back atomically on mid-restore failure (no partial w
     DEFAULT_PREFERENCES,
   );
   const parsed = parseAndValidateUnifiedBackup(json);
-  assert.equal(parsed.ok, true);
+  assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.error);
   if (!parsed.ok) return;
 
   const target = createMemoryRepos();
@@ -271,4 +275,123 @@ test('Legacy database mapping covers all 16 module object stores cleanly', () =>
   assert.equal(targets.size, 16);
   assert.equal(targets.has(UNIFIED_STORES.snippets), true);
   assert.equal(targets.has(UNIFIED_STORES.aiNotes), true);
+});
+
+test('Unified restore rolls back Focus and Learning records atomically on failure', async () => {
+  const source = createMemoryRepos();
+  await source.focus.createTask('Focus rollback task');
+  await source.focus.saveGoal('2026-12-01', 4, 100);
+  const path = await source.learning.createPath({
+    title: 'Systems Path',
+    description: '',
+    topic: 'Systems',
+  });
+  await source.learning.createBookmark({
+    title: 'MDN',
+    url: 'https://developer.mozilla.org',
+    description: 'Docs',
+    tags: ['web'],
+  });
+
+  const json = await exportUnifiedWorkspaceBackup(
+    source,
+    'light',
+    DEFAULT_PREFERENCES,
+  );
+  const parsed = parseAndValidateUnifiedBackup(json);
+  assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.error);
+  if (!parsed.ok) return;
+
+  const target = createMemoryRepos();
+  const brokenAi: AllWorkspaceRepositories = {
+    ...target,
+    ai: {
+      ...target.ai,
+      importBackup: async () => {
+        throw new Error('Simulated AI store failure');
+      },
+    },
+  };
+
+  await assert.rejects(
+    () => executeUnifiedRestore(parsed.data, brokenAi, false),
+    /Simulated AI store failure/,
+  );
+
+  assert.equal((await target.focus.getTasks()).length, 0);
+  assert.equal((await target.focus.getGoals()).length, 0);
+  assert.equal((await target.learning.getPaths()).length, 0);
+  assert.equal((await target.learning.getBookmarks()).length, 0);
+  assert.equal(path.title, 'Systems Path');
+});
+
+test('Backup validation strips unexpected properties, validates exportedAt, and enforces Focus goal bounds', async () => {
+  const source = createMemoryRepos();
+  await source.snippets.create({
+    title: 'Clean',
+    description: 'Desc',
+    language: 'TypeScript',
+    code: 'const x = 1;',
+    category: 'Utilities',
+    tags: ['ts'],
+  });
+  const raw = JSON.parse(
+    await exportUnifiedWorkspaceBackup(source, 'light', DEFAULT_PREFERENCES),
+  ) as Record<string, unknown>;
+
+  const codeVault = raw.codeVault as {
+    snippets: Array<Record<string, unknown>>;
+  };
+  codeVault.snippets[0] = {
+    ...codeVault.snippets[0],
+    unexpectedField: 'should-be-stripped',
+  };
+
+  const validated = parseAndValidateUnifiedBackup(JSON.stringify(raw));
+  assert.equal(validated.ok, true, validated.ok ? '' : validated.error);
+  if (!validated.ok) return;
+  assert.equal(
+    'unexpectedField' in validated.data.snippets[0]!,
+    false,
+  );
+
+  // Invalid exportedAt timestamp should be rejected
+  const badDateRaw = { ...raw, exportedAt: 'not-a-date' };
+  const badDateResult = parseAndValidateUnifiedBackup(JSON.stringify(badDateRaw));
+  assert.equal(badDateResult.ok, false);
+
+  // Out-of-bounds Focus goal should be rejected
+  const badFocusRaw = structuredClone(raw) as Record<string, unknown>;
+  badFocusRaw.focusWorkspace = {
+    tasks: [],
+    sessions: [],
+    goals: [
+      {
+        id: '2026-12-01',
+        targetSessions: 9999,
+        targetMinutes: 100,
+        updatedAt: '2026-12-01T10:00:00.000Z',
+      },
+    ],
+  };
+  const badFocusResult = parseAndValidateUnifiedBackup(
+    JSON.stringify(badFocusRaw),
+  );
+  assert.equal(badFocusResult.ok, false);
+});
+
+test('readJsonFileWithLimit rejects oversized files before reading', async () => {
+  let textCalled = false;
+  const fakeLargeFile = {
+    size: MAX_BACKUP_FILE_BYTES + 1,
+    text: async () => {
+      textCalled = true;
+      return '{}';
+    },
+  };
+  await assert.rejects(
+    () => readJsonFileWithLimit(fakeLargeFile),
+    /exceeds the 25 MB/,
+  );
+  assert.equal(textCalled, false);
 });

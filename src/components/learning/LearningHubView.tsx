@@ -11,6 +11,10 @@ import {
   type PathDeleteMode,
 } from '../../repositories/learningRepository';
 import { noteRepository } from '../../repositories/noteRepository';
+import {
+  downloadJsonFile,
+  readJsonFileWithLimit,
+} from '../../utils/fileHelpers';
 import type {
   Course,
   LearningDailyGoal,
@@ -37,6 +41,9 @@ import { Card } from '../Card';
 import { CopyButton } from '../CopyButton';
 import { EmptyState } from '../EmptyState';
 import { NavIcon } from '../Icons';
+import { getTabId, getTabPanelId } from '../../utils/tabIds';
+import { ProgressBar } from '../ProgressBar';
+import { Tabs } from '../Tabs';
 import styles from './LearningHub.module.css';
 
 type HubTab = 'paths' | 'progress' | 'bookmarks';
@@ -445,13 +452,10 @@ export function LearningHubView() {
       goals: await learningRepository.getGoals(),
       bookmarks,
     });
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `devhub-learning-${new Date().toISOString().slice(0, 10)}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadJsonFile(
+      `devhub-learning-${new Date().toISOString().slice(0, 10)}.json`,
+      json,
+    );
     setBanner({ type: 'success', text: 'Learning Hub backup exported.' });
   };
 
@@ -460,7 +464,8 @@ export function LearningHubView() {
     event.target.value = '';
     if (!file) return;
     try {
-      const parsed = parseAndValidateLearningBackup(await file.text());
+      const content = await readJsonFileWithLimit(file);
+      const parsed = parseAndValidateLearningBackup(content);
       if (!parsed.ok) {
         setBanner({ type: 'error', text: parsed.error });
         return;
@@ -570,35 +575,31 @@ export function LearningHubView() {
         </div>
       )}
 
-      <div className={styles.tabBar} role="tablist" aria-label="Learning Hub views">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'paths'}
-          className={`${styles.tabBtn} ${activeTab === 'paths' ? styles.tabBtnActive : ''}`}
-          onClick={() => setActiveTab('paths')}
-        >
-          Paths & Courses ({courses.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'progress'}
-          className={`${styles.tabBtn} ${activeTab === 'progress' ? styles.tabBtnActive : ''}`}
-          onClick={() => setActiveTab('progress')}
-        >
-          Daily Progress ({dailySummary.streakDays}d streak)
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'bookmarks'}
-          className={`${styles.tabBtn} ${activeTab === 'bookmarks' ? styles.tabBtnActive : ''}`}
-          onClick={() => setActiveTab('bookmarks')}
-        >
-          Resource Bookmarks ({bookmarks.length})
-        </button>
-      </div>
+      <Tabs
+        items={[
+          { id: 'paths' as const, label: 'Paths & Courses', badge: courses.length },
+          {
+            id: 'progress' as const,
+            label: 'Daily Progress',
+            badge: `${dailySummary.streakDays}d streak`,
+          },
+          {
+            id: 'bookmarks' as const,
+            label: 'Resource Bookmarks',
+            badge: bookmarks.length,
+          },
+        ]}
+        activeId={activeTab}
+        onChange={setActiveTab}
+        ariaLabel="Learning Hub views"
+        idPrefix="learning-hub"
+      />
+
+      <div
+        role="tabpanel"
+        id={getTabPanelId('learning-hub', activeTab)}
+        aria-labelledby={getTabId('learning-hub', activeTab)}
+      >
 
       {isLoading ? (
         <Card>
@@ -810,12 +811,10 @@ export function LearningHubView() {
                           </span>
                           <span>{progress.percentage}%</span>
                         </div>
-                        <div className={styles.progressTrack}>
-                          <div
-                            className={styles.progressFill}
-                            style={{ width: `${progress.percentage}%` }}
-                          />
-                        </div>
+                        <ProgressBar
+                          value={progress.percentage}
+                          label={`${path.title} completion`}
+                        />
                       </div>
                     </div>
                   );
@@ -925,12 +924,10 @@ export function LearningHubView() {
                           </span>
                           <span>{progress.percentage}%</span>
                         </div>
-                        <div className={styles.progressTrack}>
-                          <div
-                            className={styles.progressFill}
-                            style={{ width: `${progress.percentage}%` }}
-                          />
-                        </div>
+                        <ProgressBar
+                          value={progress.percentage}
+                          label={`${course.title} completion`}
+                        />
                       </div>
 
                       <div className={styles.actions}>
@@ -1052,12 +1049,10 @@ export function LearningHubView() {
                   </span>
                   <span>{dailySummary.lessonProgressPercent}%</span>
                 </div>
-                <div className={styles.progressTrack}>
-                  <div
-                    className={styles.progressFill}
-                    style={{ width: `${dailySummary.lessonProgressPercent}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  value={dailySummary.lessonProgressPercent}
+                  label="Daily completed lessons goal"
+                />
               </div>
 
               <div className={styles.progressBlock}>
@@ -1068,12 +1063,10 @@ export function LearningHubView() {
                   </span>
                   <span>{dailySummary.minutesProgressPercent}%</span>
                 </div>
-                <div className={styles.progressTrack}>
-                  <div
-                    className={styles.progressFill}
-                    style={{ width: `${dailySummary.minutesProgressPercent}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  value={dailySummary.minutesProgressPercent}
+                  label="Daily study minutes goal"
+                />
               </div>
 
               <form onSubmit={handleSaveGoal} className={styles.twoCol}>
@@ -1356,6 +1349,7 @@ export function LearningHubView() {
           </Card>
         </>
       )}
+      </div>
     </div>
   );
 }

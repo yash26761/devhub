@@ -4,6 +4,10 @@ import {
   COMMAND_CATEGORIES,
 } from '../../data/builtinCommands';
 import { commandRepository } from '../../repositories/commandRepository';
+import {
+  downloadJsonFile,
+  readJsonFileWithLimit,
+} from '../../utils/fileHelpers';
 import type {
   CommandDraft,
   CustomCommand,
@@ -225,13 +229,10 @@ export function CommandCenterView() {
       return;
     }
     const json = serializeCommandsBackup(customCommands);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `devhub-commands-${new Date().toISOString().slice(0, 10)}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadJsonFile(
+      `devhub-commands-${new Date().toISOString().slice(0, 10)}.json`,
+      json,
+    );
     setBanner({
       type: 'success',
       text: `Exported ${customCommands.length} custom command${customCommands.length === 1 ? '' : 's'} to JSON.`,
@@ -246,7 +247,7 @@ export function CommandCenterView() {
     }
 
     try {
-      const rawText = await file.text();
+      const rawText = await readJsonFileWithLimit(file);
       const parsed = parseAndValidateCommandBackup(rawText);
       if (!parsed.ok) {
         setBanner({ type: 'error', text: parsed.error });

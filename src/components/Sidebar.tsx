@@ -1,23 +1,83 @@
+import { useEffect, useRef, type RefObject } from 'react';
 import { NAV_ITEMS, NAV_SECTIONS } from '../data/navigation';
 import type { NavItemId } from '../types/navigation';
 import { BrandMark, CloseIcon, NavIcon } from './Icons';
 import styles from './Sidebar.module.css';
 
 interface SidebarProps {
+  id: string;
   activeId: NavItemId;
   searchQuery: string;
   isOpen: boolean;
+  isMobileViewport: boolean;
+  returnFocusRef?: RefObject<HTMLButtonElement | null>;
   onSelect: (id: NavItemId) => void;
   onClose: () => void;
 }
 
 export function Sidebar({
+  id,
   activeId,
   searchQuery,
   isOpen,
+  isMobileViewport,
+  returnFocusRef,
   onSelect,
   onClose,
 }: SidebarProps) {
+  const asideRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (!isMobileViewport) {
+      wasOpenRef.current = false;
+      return;
+    }
+
+    if (isOpen) {
+      wasOpenRef.current = true;
+      closeBtnRef.current?.focus();
+
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onClose();
+          return;
+        }
+        if (event.key !== 'Tab' || !asideRef.current) {
+          return;
+        }
+        const focusable = Array.from(
+          asideRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!first || !last) return;
+
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      };
+
+      document.addEventListener('keydown', handleKeyDown);
+      return () => {
+        document.removeEventListener('keydown', handleKeyDown);
+      };
+    }
+
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      returnFocusRef?.current?.focus();
+    }
+  }, [isMobileViewport, isOpen, onClose, returnFocusRef]);
   const handleSelect = (id: NavItemId) => {
     onSelect(id);
     onClose();
@@ -43,8 +103,17 @@ export function Sidebar({
       )}
 
       <aside
+        id={id}
+        ref={asideRef}
         className={`${styles.sidebar} ${isOpen ? styles.sidebarOpen : ''}`}
-        aria-label="Primary navigation"
+        role={isMobileViewport && isOpen ? 'dialog' : undefined}
+        aria-modal={isMobileViewport && isOpen ? true : undefined}
+        aria-label={
+          isMobileViewport && isOpen
+            ? 'Navigation menu'
+            : 'Primary navigation'
+        }
+        inert={isMobileViewport && !isOpen ? true : undefined}
       >
         <div className={styles.brandRow}>
           <div className={styles.brand}>
@@ -58,6 +127,7 @@ export function Sidebar({
           </div>
 
           <button
+            ref={closeBtnRef}
             type="button"
             className={styles.closeBtn}
             onClick={onClose}
@@ -103,8 +173,8 @@ export function Sidebar({
         </nav>
 
         <div className={styles.footer}>
-          <span>Phase 1</span>
-          <span>Design Foundation</span>
+          <span>DEVHUB v1.1.0</span>
+          <span>Local-first</span>
         </div>
       </aside>
     </>
